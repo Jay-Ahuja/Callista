@@ -209,6 +209,10 @@ Only for a big feature whose parts barely touch each other, such as accounts and
 - **`.claude/`**: the skills, the reviewer, the rules and the hook. `.agents/` and `.codex/` hold copies for the other agents; after editing a skill, run `node scripts/agent-files.mjs`.
 - **`docs/`**: the project's memory (progress, specs, architecture, guardrails).
 
+## Optional Docker sandboxes
+
+The [sandbox guide](https://github.com/Jay-Ahuja/callista/tree/main/infra/sandbox) covers isolated Claude Code, Codex and T3 sessions, private previews and patch review. Run the host commands from a separate Callista checkout. Bootstrap leaves this tooling out of your app.
+
 ## Troubleshooting
 
 | Symptom                                         | Likely cause                                         | Fix                                                                                      |

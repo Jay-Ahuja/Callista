@@ -174,6 +174,8 @@ A hook called git-guard checks commands before the agent runs them. It blocks fo
 
 It is not a sandbox, and it cannot see inside scripts or variables. [Guardrails](docs/guardrails.md) lists what it covers and what it misses.
 
+For autonomous work on a dedicated Docker host, see the [optional sandbox guide](infra/sandbox/README.md).
+
 ## Other commands
 
 The five commands and `/retro` are the whole loop. These are available when you need them.

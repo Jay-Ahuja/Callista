@@ -24,3 +24,16 @@ jobs:
           npx --yes prettier@3 --config docs/reference/pre-commit/.prettierrc.json --check
           "*.md" "docs/**/*.md" ".claude/**/*.{md,mjs,json}" ".agents/**/*.{md,json,yaml}" ".codex/**/*.json" ".github/**/*.{yml,md}"
           "scripts/**/*.mjs" "tests/template/**/*.{mjs,ts,tsx}" "docs/reference/**/*.{ts,mts,mjs,json,yml}"
+
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 infra/sandbox/test_box.py
+      - run: python3 infra/sandbox/box.py build
+      - run: python3 infra/sandbox/integration.py
