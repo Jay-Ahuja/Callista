@@ -7,7 +7,7 @@ import tempfile
 import time
 import urllib.request
 
-from box import Box, ROOT
+from box import Box, ROOT, T3, caddy
 
 
 def check():
@@ -22,6 +22,12 @@ def check():
         sp.run(["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
                 "commit", "-qm", "fixture"], cwd=repo, check=True)
         os.environ["CALLISTA_CANARY"] = "must stay on host"
+        config = caddy({"Self": {"DNSName": "dev.tail.ts.net."},
+                        "TailscaleIPs": ["100.64.0.1"], "BackendState": "Running"},
+                       8443, 41000)
+        sp.run([*box.cli, "run", "--rm", "-i", "--network=none", "caddy:2-alpine",
+                "caddy", "adapt", "--config", "-", "--adapter", "caddyfile", "--validate"],
+               input=config, text=True, stdout=sp.DEVNULL, check=True)
         box.create(repo)
         try:
             box.execute("sh", "-ec", """
@@ -49,7 +55,8 @@ with socket.create_connection(("task-gateway",3128), 5) as s:
     assert b"403 Forbidden" in s.recv(512)
 """)
             box.execute("python3", "-m", "http.server", "3000", flags=["-d"])
-            port, _ = box.ports()
+            box.execute(*T3, flags=["-d"])
+            port, t3_port = box.ports()
             client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             for attempt in range(20):
                 try:
@@ -61,6 +68,23 @@ with socket.create_connection(("task-gateway",3128), 5) as s:
                         raise
                     time.sleep(.5)
             box.execute("node", "/opt/check/smoke.cjs", "Shelf")
+            # Never print the pairing URL, response body or process output.
+            import http.client
+            for attempt in range(45):
+                connection = http.client.HTTPConnection("127.0.0.1", t3_port, timeout=2)
+                try:
+                    connection.request("GET", "/")
+                    status = connection.getresponse().status
+                    if status in (200, 302, 303, 307, 401):
+                        break
+                except (OSError, http.client.HTTPException):
+                    pass
+                finally:
+                    connection.close()
+                time.sleep(1)
+            else:
+                raise RuntimeError("T3 did not start on the private listener")
+            print("T3 responded on loopback")
             patch = Path(tmp, "changes.patch")
             sp.run(["python3", str(ROOT / "box.py"), "export", box.name.removeprefix("callista-"),
                     str(patch)], check=True)

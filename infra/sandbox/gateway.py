@@ -35,7 +35,7 @@ async def relay(reader, writer, target=None):
         if target is None:
             header = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 8)
             method, authority, version = header.split(b"\r\n")[0].decode("ascii").split()
-            if method != "CONNECT" or version != "HTTP/1.1":
+            if method != "CONNECT" or version not in ("HTTP/1.0", "HTTP/1.1"):
                 raise ValueError("CONNECT only")
             address = await destination(authority)
         else:

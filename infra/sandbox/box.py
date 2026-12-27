@@ -50,6 +50,10 @@ def provider(kind, prompt):
     raise ValueError("unknown provider")
 
 
+T3 = ["t3", "--host", "0.0.0.0", "--port", "3773", "--no-browser",
+      "--auto-bootstrap-project-from-cwd", WORK]
+
+
 def caddy(status, port, upstream):
     host = status["Self"]["DNSName"].rstrip(".")
     ip = ipaddress.ip_address(status["TailscaleIPs"][0])
@@ -207,8 +211,7 @@ def main():
                 parser.error("expected docs/specs/<name>.md")
             box.execute("node", "scripts/build-spec.mjs", a.spec, "--agent", a.agent)
         elif a.op == "t3":
-            box.execute("t3", "--host", "0.0.0.0", "--port", "3773", "--no-browser",
-                        "--auto-bootstrap-project-from-cwd", WORK, flags=["-it"])
+            box.execute(*T3, flags=["-it"])
         elif a.op == "preview":
             cfg = caddy(json.loads(output("tailscale", "status", "--json")), a.port, box.ports()[0])
             print(cfg, flush=True)
