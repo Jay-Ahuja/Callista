@@ -43,7 +43,7 @@ Idea: (the text typed after this skill's name, or the request you started it for
 6. **Wire up the workflow:**
    - Keep the `Template:` line that setup wrote at the top of AGENTS.md. `$callista:retro` uses it.
    - Write a short README for the app: what it is, how to run it (the Commands), and "Built with <the URL in the Template line>".
-   - Fill in the Commands section of AGENTS.md with exact commands (including `e2e`, `db:seed`, `screens`, and a single `check` that runs lint, typecheck and unit tests).
+   - Fill in the Commands section of AGENTS.md with exact commands (including `e2e`, `db:seed`, `screens`, the command that runs a single unit test file, such as `npm test -- <file>`, and a single `check` that runs lint, typecheck and unit tests).
    - Allow those commands in `.codex/rules/project.rules`, one line per command: `prefix_rule(pattern = ["npm", "run", "e2e"], decision = "allow")`. This runs them outside Codex's sandbox, which has no network, so list only this project's own scripts and never a bare `npm` or `npx`.
    - Update the `paths:` globs in .claude/rules/, and the matching list in AGENTS.md, to match the real folder layout.
    - CI on pull requests: install, lint, typecheck, unit tests, build, then e2e with browsers installed.

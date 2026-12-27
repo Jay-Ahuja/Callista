@@ -40,8 +40,8 @@ Idea: (the text typed after this skill's name, or the request you started it for
 6. **Wire up the workflow:**
    - Record where the app came from at the top of AGENTS.md: `Template: <template repo URL> v<contents of VERSION>`. Ask for the URL if the git remote doesn't show it. `/template-sync` and `/retro` use this line.
    - **Remove the template's own files**, listed under `templateOnly` in `template.json` (its README, contributor docs, template CI, template tests and checks, `VERSION`, which you just recorded, and `template.json` itself). Write a short README for the app instead: what it is, how to run it (the Commands), and "Built with <template URL>".
-   - Fill in the Commands section of AGENTS.md with exact commands (including `e2e`, `db:seed`, `screens`, and a single `check` that runs lint, typecheck and unit tests).
-   - Add those commands to `allow` in .claude/settings.json (e.g. `"Bash(npm run e2e:*)"`, `"Bash(npm run db:seed:*)"`, `"Bash(npm run screens:*)"`, `"Bash(npx playwright:*)"`).
+   - Fill in the Commands section of AGENTS.md with exact commands (including `e2e`, `db:seed`, `screens`, the command that runs a single unit test file, such as `npm test -- <file>`, and a single `check` that runs lint, typecheck and unit tests).
+   - Add those commands to `allow` in .claude/settings.json (e.g. `"Bash(npm run e2e:*)"`, `"Bash(npm run db:seed:*)"`, `"Bash(npm run screens:*)"`, `"Bash(npm test:*)"` for a single test file, `"Bash(npx playwright:*)"`).
    - Do the same for Codex in `.codex/rules/project.rules`, one line per command: `prefix_rule(pattern = ["npm", "run", "e2e"], decision = "allow")`. This runs them outside Codex's sandbox, which has no network, so list only this project's own scripts and never a bare `npm` or `npx`.
    - Update the `paths:` globs in .claude/rules/, and the matching list in AGENTS.md, to match the real folder layout.
    - CI on pull requests: install, lint, typecheck, unit tests, build, then e2e with browsers installed.

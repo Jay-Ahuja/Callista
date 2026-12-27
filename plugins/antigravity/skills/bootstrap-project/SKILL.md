@@ -41,7 +41,7 @@ Idea: (the text typed after this skill's name, or the request you started it for
 6. **Wire up the workflow:**
    - Keep the `Template:` line that setup wrote at the top of AGENTS.md. `/retro` uses it.
    - Write a short README for the app: what it is, how to run it (the Commands), and "Built with <the URL in the Template line>".
-   - Fill in the Commands section of AGENTS.md with exact commands (including `e2e`, `db:seed`, `screens`, and a single `check` that runs lint, typecheck and unit tests).
+   - Fill in the Commands section of AGENTS.md with exact commands (including `e2e`, `db:seed`, `screens`, the command that runs a single unit test file, such as `npm test -- <file>`, and a single `check` that runs lint, typecheck and unit tests).
    - Update the `paths:` globs in .claude/rules/, and the matching list in AGENTS.md, to match the real folder layout.
    - CI on pull requests: install, lint, typecheck, unit tests, build, then e2e with browsers installed.
    - Fill in docs/requirements.md and docs/architecture.md (including Gotchas and Assumptions). Set docs/progress.md to "scaffolded" with the first milestone as next steps.
