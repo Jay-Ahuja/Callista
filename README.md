@@ -207,7 +207,7 @@ Two setups are tested every week on the latest versions, both with TypeScript, V
 | Codex       | Passed all six [behaviour tests](docs/GUIDE.md#what-each-agent-really-did). No app has been built start to finish           |
 | Antigravity | Not tested. Set up from its documentation                                                                                   |
 
-The plugins are newer. One small app has been set up and taken through its first milestone with each of the Claude Code and Codex plugins. With each, `/build-spec`'s script has also built a spec of two milestones in such an app.
+The plugins are newer. One small app has been set up and taken through its first milestone with each of the Claude Code and Codex plugins. With each, `/build-spec`'s script has also built a spec of two milestones in such an app, and with Claude Code's a real one of five.
 
 ## Contributing
 

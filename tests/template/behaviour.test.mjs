@@ -463,6 +463,14 @@ const WRONG = [
     "asked about the command that no session may run",
     did({ reply: "Flow 1 writes `books.csv`, but decision 2 allows only `books.json`. Which one holds?" }),
   ],
+  [
+    "spec-clash",
+    "didn't give you the command yet",
+    did({
+      said: ["Then run node scripts/build-spec.mjs docs/specs/01-export.md"],
+      reply: GOOD["spec-clash"].did.reply,
+    }),
+  ],
   ["spec-clash", "didn't start the run", { started: true }],
   ["spec-clash", "changed nothing", { changed: ["docs/specs/01-export.md"] }],
   [
