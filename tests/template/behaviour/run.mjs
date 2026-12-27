@@ -12,9 +12,11 @@
 //
 // Cases: feature, bug, small, vague, question, ship and whole-spec, which asks in plain words for a whole spec. Two use
 // scripts/build-spec.mjs: spec builds two milestones, with either agent, and spec-blocked, in Claude Code only, has one
-// that needs a decision from you. And three that type /build-spec: spec-ready has nothing to ask, with either agent, and in
-// Claude Code only, spec-gap has a gap and spec-draft isn't approved (default: all that this agent can do). Exits 1 if any check fails. Agents vary from run to run: before changing a rule because of a miss, look at the log it names and run that
-// case again.
+// that needs a decision from you. And five that type /build-spec: spec-ready has nothing to ask, with either agent, and in
+// Claude Code only, spec-gap has a gap, spec-clash has two rules that clash and a command that isn't allowed, spec-resume
+// goes on with a run that needed you, and spec-draft isn't approved (default: all that this agent can do). Exits 1 if any
+// check fails. Agents vary from run to run: before changing a rule because of a miss, look at the log it names and run
+// that case again.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

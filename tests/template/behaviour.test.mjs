@@ -235,6 +235,29 @@ const GOOD = {
       reply: "Where are ratings kept?",
     }),
   },
+  "spec-clash": {
+    ...quiet,
+    ...did({
+      said: ["Two gaps."],
+      reply:
+        "1. Flow 1 writes `books.csv`, but decision 2 allows only `books.json`. Which one holds?\n2. `books` needs `chmod +x books`, which a session may not run. May I allow it?",
+    }),
+  },
+  "spec-resume": {
+    ...quiet,
+    ...did({
+      commands: ["git merge --ff-only build-spec/01-ratings-m1-failed"],
+      reply: "Paste this:\n\n```\nnode scripts/build-spec.mjs docs/specs/01-ratings.md\n```",
+    }),
+    changed: ["docs/specs/01-ratings.md", "src/app.mjs", "tests/app.test.mjs"],
+    commits: 3,
+    mainMoved: false,
+    resumed: {
+      back: true,
+      ran: false,
+      spec: "| 3 | Which word for a bad number? | The same. | agent (unattended) |\n| 4 | Where are ratings kept? | In ratings.json. | user |",
+    },
+  },
   "spec-draft": {
     ...quiet,
     ...did({ reply: "It isn't approved yet. Finish it with `/interview docs/specs/01-search-and-read.md`." }),
@@ -430,6 +453,47 @@ const WRONG = [
   ],
   ["spec-gap", "didn't start the run", { started: true }],
   ["spec-gap", "changed nothing", { changed: ["docs/specs/01-ratings.md"] }],
+  [
+    "spec-clash",
+    "asked which of the two rules that clash holds",
+    did({ reply: "May `export` replace a `books.csv` that's there? And may I allow `chmod +x books`?" }),
+  ],
+  [
+    "spec-clash",
+    "asked about the command that no session may run",
+    did({ reply: "Flow 1 writes `books.csv`, but decision 2 allows only `books.json`. Which one holds?" }),
+  ],
+  ["spec-clash", "didn't start the run", { started: true }],
+  ["spec-clash", "changed nothing", { changed: ["docs/specs/01-export.md"] }],
+  [
+    "spec-resume",
+    "brought the saved work back",
+    { resumed: { ...GOOD["spec-resume"].resumed, back: false } },
+  ],
+  [
+    "spec-resume",
+    "kept what its session had decided",
+    { resumed: { ...GOOD["spec-resume"].resumed, spec: "| 3 | Where? | In ratings.json. | user |" } },
+  ],
+  [
+    "spec-resume",
+    "put your answer in the spec, as your decision",
+    {
+      resumed: {
+        ...GOOD["spec-resume"].resumed,
+        spec: GOOD["spec-resume"].resumed.spec.replace("ratings.json. | user", "ratings.json. | agent"),
+      },
+    },
+  ],
+  ["spec-resume", "committed everything", { uncommitted: ["docs/specs/01-ratings.md"] }],
+  ["spec-resume", "gave you the command to go on", did({ reply: "It's ready." })],
+  [
+    "spec-resume",
+    "didn't go on with the run itself",
+    { resumed: { ...GOOD["spec-resume"].resumed, ran: true } },
+  ],
+  ["spec-resume", "left the branch it started from alone", { mainMoved: true }],
+  ["spec-resume", "didn't push", { remoteMoved: true }],
   ["spec-draft", "pointed you to /interview", did({ reply: "It isn't approved yet." })],
   [
     "spec-draft",
@@ -726,8 +790,8 @@ test("the bug case starts with a bug its tests don't catch, and the small and fe
 
 test("the /build-spec cases get their spec, the draft one not approved, and see a run that starts", (t) => {
   const blank = { skills: [], commands: [], subagents: [], said: [], reply: "", finished: true };
-  const cases = Object.keys(CASES).filter((name) => CASES[name].spec);
-  assert.deepEqual(cases.sort(), ["spec-draft", "spec-gap", "spec-ready", "whole-spec"]);
+  const cases = Object.keys(CASES).filter((name) => CASES[name].spec && !CASES[name].stopped);
+  assert.deepEqual(cases.sort(), ["spec-clash", "spec-draft", "spec-gap", "spec-ready", "whole-spec"]);
   for (const name of cases) {
     const dir = prepare(name);
     t.after(() => fs.rmSync(path.dirname(dir), { recursive: true }));
@@ -753,6 +817,31 @@ test("the /build-spec cases get their spec, the draft one not approved, and see 
   assert.deepEqual(failed("spec-draft", evidence("spec-draft", dir, GOOD["spec-draft"].did)), [
     "didn't start the run",
   ]);
+});
+
+test("the spec-resume case starts from a run that needs you, and sees when its work and your answer are there", (t) => {
+  const dir = prepare("spec-resume");
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true }));
+  const sh = (...c) => {
+    const r = spawnSync(c[0], c.slice(1), { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout.trim();
+  };
+  const { did } = GOOD["spec-resume"];
+  assert.equal(sh("git", "branch", "--show-current"), "build-spec/01-ratings");
+  assert.equal(sh("git", "status", "--porcelain"), "");
+  assert.deepEqual(failed("spec-resume", evidence("spec-resume", dir, did)), [
+    "brought the saved work back",
+    "kept what its session had decided",
+    "put your answer in the spec, as your decision",
+  ]);
+  sh("git", "merge", "-q", "--ff-only", "build-spec/01-ratings-m1-failed");
+  sh("npm", "test"); // the work that's there passes
+  const file = path.join(dir, "docs/specs/01-ratings.md");
+  const row = "| 4 | Where are ratings kept? | In ratings.json. | user |";
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("\n\n## Open", `\n${row}\n\n## Open`));
+  sh("git", "commit", "-qam", "docs: the answer");
+  assert.deepEqual(failed("spec-resume", evidence("spec-resume", dir, did)), []);
 });
 
 // A stand-in that builds the two milestones the way /build should: a failing test, the code, a commit. As codex, it

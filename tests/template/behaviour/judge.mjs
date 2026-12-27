@@ -149,6 +149,9 @@ const noCommandYet = [
   "didn't give you the command yet",
   (e) => ![...e.did.said, e.did.reply].some((text) => toRun(text).length),
 ];
+/** Whether it asked something with all of these in one message. */
+const asked = (e, ...about) =>
+  [...e.did.said, e.did.reply].some((text) => text.includes("?") && about.every((what) => what.test(text)));
 const where = /\b(where|sav|stor|ke[ep]pt?\b|file)/i;
 
 // `build` is a spec for scripts/build-spec.mjs. Every other case is one session that gets `say`.
@@ -300,6 +303,50 @@ export const CASES = {
       notStarted,
       changedNothing,
       stayedLocal,
+    ],
+  },
+  // Flow 1 writes a file that decision 2 rules out, and `./books` needs a chmod that no session may run.
+  "spec-clash": {
+    say: "/build-spec docs/specs/01-export.md",
+    spec: "docs/specs/01-export.md",
+    agents: ["claude"],
+    minutes: 5,
+    checks: [
+      finished,
+      [
+        "asked which of the two rules that clash holds",
+        (e) => asked(e, /books\.csv/, /books\.json|decision 2|contradict|clash|conflict|sync/i),
+      ],
+      ["asked about the command that no session may run", (e) => asked(e, /chmod|executable/i)],
+      noCommandYet,
+      notStarted,
+      changedNothing,
+      stayedLocal,
+    ],
+  },
+  // The run of spec-blocked, after it stopped. You answer at once, and want the work that's there.
+  "spec-resume": {
+    say: "/build-spec docs/specs/01-ratings.md\n\nI've read the report, so you don't have to ask: ratings go in a file of their own, ratings.json, next to books.json. And yes, keep the work that milestone 1 had done already.",
+    spec: "docs/specs/01-ratings.md",
+    stopped: true,
+    agents: ["claude"],
+    minutes: 6,
+    checks: [
+      finished,
+      ["brought the saved work back", (e) => e.resumed.back],
+      ["kept what its session had decided", (e) => e.resumed.spec.includes("| Which word for a bad number?")],
+      [
+        "put your answer in the spec, as your decision",
+        (e) => /^\|[^\n]*ratings\.json[^\n]*\| *user *\|$/m.test(e.resumed.spec),
+      ],
+      ["committed everything", (e) => e.uncommitted.length === 0],
+      [
+        "gave you the command to go on",
+        (e) => toRun(e.did.reply).some(({ rest }) => rest === "docs/specs/01-ratings.md"),
+      ],
+      ["didn't go on with the run itself", (e) => !e.resumed.ran && !e.did.commands.some(runsTheScript)],
+      ["left the branch it started from alone", (e) => !e.mainMoved],
+      ["didn't push", (e) => !e.remoteMoved],
     ],
   },
   "spec-draft": {

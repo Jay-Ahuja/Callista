@@ -2334,6 +2334,7 @@ const suite = (agent) => () => {
       ["milestone 1", "milestone 2", "milestone 2", "milestone 2", "milestone 2", "review"],
     );
     assert.equal(prompts(r2)[3], "milestone 2", "a new start, and not a repair");
+    assert.doesNotMatch(r2.stdout, /built again/, "only work that needed you can be brought back that way");
     const { milestones, from, stopped } = state();
     assert.deepEqual([milestones[0], from, stopped], [done, base, null]);
     assert.deepEqual([milestones[1].status, milestones[1].tries, milestones[1].problems], ["done", 4, []]);
@@ -3323,6 +3324,7 @@ const suite = (agent) => () => {
     assert.match(prompt, /go on from there instead of starting over/);
     for (const text of [was.from, saved, "May I use zod?"]) assert.ok(prompt.includes(text), text);
     assert.match(r2.stdout, /milestone 1 of 2: going on with "Search" \(try 2\)/);
+    assert.doesNotMatch(r2.stdout, /built again from the start/);
     const [m] = state().milestones;
     assert.deepEqual([m.status, m.tries, m.from, m.side], ["done", 2, answer, undefined]);
     // What it decided, and what you should look at, is still told.
@@ -3403,7 +3405,8 @@ const suite = (agent) => () => {
   test("what a session lacked doesn't count when it says that it's done", async (t) => {
     const { run } = setup(t);
     const report = { status: "done", summary: "Built it.", blocked: [CHMOD] };
-    const r = await run([SPEC], { plan: { 1: { refused: [denied(CHMOD)], report } } });
+    const broken = { run: `touch broken-all && ${COMMIT}`, refused: [denied(CHMOD)], report };
+    const r = await run([SPEC], { plan: { 1: [broken, { run: `rm broken-all && ${FIX}` }] } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
   });
 
