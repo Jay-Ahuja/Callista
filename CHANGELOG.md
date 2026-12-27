@@ -10,6 +10,10 @@ Each entry says what changed and the real problem that prompted it. Apps record 
 
 ## [Unreleased]
 
+### Optional Docker sandboxes
+
+- Repeated command approvals interrupted unattended work. A separate host tool now runs Claude Code, Codex or T3 in a disposable checkout with private previews, browser checks and a patch for review. The template's existing permission defaults stay in place.
+
 ### Building a whole spec unattended (in progress)
 
 `/build` does one milestone per run, so someone has to come back and start each one by hand. These are all eight steps in `docs/specs/01-unattended-build.md`. One real spec of four milestones or more, in an app of the maintainer's own, comes before the release.

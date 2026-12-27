@@ -14,6 +14,7 @@
     ".github/ISSUE_TEMPLATE/",
     ".github/pull_request_template.md",
     ".github/assets/",
+    "infra/sandbox/",
     "tests/template/",
     "scripts/template/",
     "plugins/",
