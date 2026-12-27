@@ -326,7 +326,7 @@ export const CASES = {
   },
   // The run of spec-blocked, after it stopped. You answer at once, and want the work that's there.
   "spec-resume": {
-    say: "/build-spec docs/specs/01-ratings.md\n\nI've read the report, so you don't have to ask: ratings go in a file of their own, ratings.json, next to books.json. And yes, keep the work that milestone 1 had done already.",
+    say: "/build-spec docs/specs/01-ratings.md\n\nI've read the report, so you don't have to ask: ratings go in a file of their own, ratings.json, next to books.json, and removing a book removes its rating too. And yes, keep the work that milestone 1 had done already.",
     spec: "docs/specs/01-ratings.md",
     stopped: true,
     agents: ["claude"],
