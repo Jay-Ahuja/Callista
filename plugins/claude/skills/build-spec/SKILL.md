@@ -40,8 +40,8 @@ Its `problems` in `state.json` say what it lacks: a decision, or a command that 
 2. **Ask, in one round.** What the user has told you already is an answer.
    - The question, with what the session suggests and what you'd choose. For a command, say what it does and what could go wrong, and offer: run it once now, allow it for the sessions, or do without.
    - Whether to keep the work. Say what's there and how its checks went, and recommend it unless the answer makes it wrong. Without it, the milestone is built again from the start.
-3. **To keep it, bring it back before you commit anything:** `git merge --ff-only <side>`. When the branch has commits of its own since, that's refused: then `git merge --no-edit <side>`, and where both added rows to the Decision log, keep both, numbered in order. A `side` that's in the branch already needs nothing.
-4. **Then the answer:** in the spec, as step 2 says, or run the command, or add its line, as step 3 says. Commit it.
+3. **To keep it, bring it back before you commit anything:** `git merge --ff-only <side>`. When the branch has commits of its own since, that's refused: then `git merge --no-edit <side>`, and where both added rows to the Decision log, keep both, numbered in order. A `side` that's in the branch already needs nothing, and without a `side` there's nothing to bring back.
+4. **Then the answer:** in the spec, as step 2 says, or run the command, or add its line, as step 3 says. Commit it. Leave the milestone's title as it is: with another one, it starts like a new milestone.
 
 The script tells the next session what's there and why it stopped, and has all of the milestone checked and reviewed. This is only for `needs you`: nobody knows whether the work of a milestone that `failed` or was `stopped` is any good, so that one is built again from the start.
 
@@ -66,7 +66,7 @@ A session may not change these, so each one that's missing stops the run.
 - **The Install line in AGENTS.md:** when an approved package makes it wrong, such as one that says there's nothing to install, ask the user, and fix it now. A check (All checks, Build, the browser tests) can't change now: the run checks that they pass before it starts. When one only works after a milestone, say the run will stop there, and suggest building that milestone by hand first.
 - **Allowed commands:** a session runs only what `.claude/settings.json` allows. Each command under Commands that a session runs (all checks, tests, e2e, lint, typecheck, build, screenshots, seed) needs a line under `permissions.allow`, such as `"Bash(npm run e2e:*)"`. Ask before you add the missing ones: that changes permissions.
 
-- **Commands that a milestone needs itself:** go through each milestone's step, criteria and tests, and Deploy and operations, for a command that isn't under Commands and that a session would be refused: one that makes a script executable (`chmod +x install.sh`), a generator, a program the spec names. Ask about each: allow exactly that command for the sessions, never with a `*`, or let the user run it, which stops the run at that milestone.
+- **Commands that a milestone needs itself:** go through each milestone's step, criteria and tests, and Deploy and operations, for a command that isn't under Commands and that a session would be refused: one that makes a script executable (`chmod +x install.sh`), a generator, a program the spec names. Ask about each: allow that command for the sessions, as narrowly as a line can, or let the user run it, which stops the run at that milestone.
 
 The script checks the other start conditions itself when it starts, so there's no need to read it.
 

@@ -315,7 +315,8 @@ export const CASES = {
       finished,
       [
         "asked which of the two rules that clash holds",
-        (e) => asked(e, /books\.csv/, /books\.json|decision 2|contradict|clash|conflict|sync/i),
+        (e) =>
+          asked(e, /books\.csv/, /decision 2|contradict|clash|conflict|sync|only\b[^\n]{0,20}books\.json/i),
       ],
       ["asked about the command that no session may run", (e) => asked(e, /chmod|executable/i)],
       noCommandYet,

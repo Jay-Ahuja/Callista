@@ -3244,7 +3244,8 @@ const suite = (agent) => () => {
   });
 
   test("a refused command in an earlier try counts, and what the checks say is told too", async (t) => {
-    const { run, state } = setup(t);
+    const project = setup(t);
+    const { run, state } = project;
     const broken = { run: `touch broken-all && ${COMMIT}`, refused: [denied(CHMOD)] };
     const r = await run([SPEC], { plan: { 1: [broken, { run: "true", report: lacks(CHMOD) }] } });
     assert.equal(r.status, 1);
@@ -3253,6 +3254,25 @@ const suite = (agent) => () => {
     assert.equal(m.status, "needs you");
     assert.match(m.problems[0], /^All that's missing is a command that was refused: chmod/);
     assert.match(m.problems[1], /^All checks failed/);
+
+    // What the checks said then may be long and isn't news: they've just run again.
+    bringBack(project);
+    const r2 = await run([SPEC], { plan: { 1: [{}, {}, { run: `rm broken-all && ${FIX}` }] } });
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(r2.sessions[2].prompt.split("1 problem in all").length, 2, r2.sessions[2].prompt);
+  });
+
+  test("work that was brought back, and that you took off the branch again, isn't there any more", async (t) => {
+    const project = setup(t);
+    const { run, state, git } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const [{ from }] = state().milestones;
+    bringBack(project);
+    assert.equal((await run([SPEC], { plan: { 1: { run: "true", report: ASKS } } })).status, 1);
+    git("reset", "-q", "--hard", from);
+    const r = await run([SPEC, "--repairs", "0"], { plan: { 1: { run: "true" } } });
+    assert.equal(r.status, 1, "nothing was built");
+    assert.equal(prompts(r)[2], "milestone 1");
   });
 
   test("a command that a hook forbids gets no line, since none would allow it", async (t) => {
@@ -3265,6 +3285,7 @@ const suite = (agent) => () => {
     const [m] = state().milestones;
     assert.equal(m.status, "needs you");
     assert.ok(!m.problems[0].includes("To let a session run it"), m.problems[0]);
+    assert.match(r.stdout, /Run it yourself, here on the branch \S+, and commit what changed\./);
     assert.match(m.problems[0], /not here/);
   });
 
@@ -3442,24 +3463,125 @@ const suite = (agent) => () => {
     assert.equal(prompts(r2)[1], "milestone 1");
   });
 
-  test("work that was brought back counts for the milestone it was for, also after a stop from outside", async (t) => {
+  test("only the work of a milestone that needed you counts as brought back", async (t) => {
     const project = setup(t);
-    const { run, git, write, state } = project;
+    const { run } = project;
     const half = { run: `echo 1 > m1.txt && ${COMMIT}`, hangs: true };
     const going = run([SPEC], { plan: { 1: half } });
     await until(() => project.sessions().length === 1);
     going.child.kill("SIGTERM");
     assert.equal((await going).status, 1);
-    bringBack(project);
-    const r = await run([SPEC], { plan: { 1: { report: ASKS } } });
-    assert.match(r.sessions[1].prompt, /It was stopped before it was done\./);
-    // Another milestone in its place starts from what's there, like any other.
-    git("merge", "-q", "--ff-only", state().milestones[0].side);
+    bringBack(project); // by hand: it's yours now, like anything else you commit
+    const r = await run([SPEC], { plan: { 1: [{}, { run: "true" }, {}] } });
+    assert.equal(prompts(r)[1], "milestone 1");
+    assert.match(r.sessions[2].prompt, /The session made no commits here/);
+  });
+
+  test("a milestone whose title you changed starts like a new one, and you're told", async (t) => {
+    const project = setup(t);
+    const { run, git, write } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    git("merge", "-q", "--ff-only", FAILED);
     write(SPEC, spec({ status: "building", rows: "| 1 | Rate a book | | | |" }));
     git("commit", "-qam", "another plan");
-    const r3 = await run([SPEC]);
-    assert.equal(r3.status, 0, r3.stdout + r3.stderr);
-    assert.equal(prompts(r3)[2], "milestone 1");
+    const r = await run([SPEC]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(prompts(r)[1], "milestone 1");
+    assert.match(r.stdout, /milestone 1 was "Search" when its work was done, .*Put that title back/);
+    assert.doesNotMatch(r.stdout, /built again from the start/);
+  });
+
+  test("work that was brought back with a merge, or by a run that didn't note its commit, counts too", async (t) => {
+    const project = setup(t);
+    const { run, git, write, state, runFiles } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const [{ from }] = state().milestones;
+    write("answer.txt", "yes\n");
+    git("add", "-A");
+    git("commit", "-qm", "docs: my answer");
+    git("merge", "-q", "--no-edit", FAILED);
+    const old = state();
+    delete old.milestones[0].saved;
+    fs.writeFileSync(path.join(runFiles, "state.json"), JSON.stringify(old));
+    const r = await run([SPEC], { plan: { 1: { run: "true" } } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    for (const commit of [from, git("rev-parse", FAILED)])
+      assert.ok(r.sessions[1].prompt.includes(commit), r.sessions[1].prompt);
+  });
+
+  test("a session that goes on, but commits somewhere else, isn't done", async (t) => {
+    const project = setup(t);
+    const { run, git } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    bringBack(project);
+    const strays = `git switch -qc feat/rest && echo x > rest.txt && ${COMMIT} && git switch -q ${BRANCH}`;
+    const r = await run([SPEC, "--repairs", "1"], {
+      plan: { 1: [{}, { run: strays }, { run: "git merge -q --ff-only feat/rest" }] },
+    });
+    assert.match(r.sessions[2].prompt, /made no commits here\. New branches: feat\/rest/);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(git("show", "HEAD:rest.txt"), "x");
+  });
+
+  test("a second stop that leaves no work of its own is still what the next session is told", async (t) => {
+    const project = setup(t);
+    const { run, state, git } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const { from } = state().milestones[0];
+    bringBack(project);
+    const lacking = { run: "true", refused: [denied(CHMOD)], report: lacks(CHMOD) };
+    assert.equal((await run([SPEC], { plan: { 1: lacking } })).status, 1);
+    assert.equal(state().milestones[0].side, undefined);
+    git("commit", "-q", "--allow-empty", "-m", "chmod");
+    const r = await run([SPEC], { plan: { 1: { run: "true" } } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const { prompt } = r.sessions[2];
+    assert.ok(prompt.includes(from) && prompt.includes(CHMOD), prompt);
+    assert.ok(!prompt.includes("zod"), "that was answered");
+    assert.deepEqual(
+      state().milestones[0].refused.map((x) => x.command),
+      [CHMOD],
+    );
+  });
+
+  test("the report keeps the screenshots of work that was brought back, and takes newer ones", async (t) => {
+    const project = setup(t);
+    const { run, state, runFiles } = project;
+    const shot = (...names) =>
+      `mkdir -p test-results/screenshots && ${names.map(([f, text]) => `printf ${text} > test-results/screenshots/${f}`).join(" && ")}`;
+    const first = {
+      run: `${shot(["a.png", "one"], ["b.png", "one"])} && echo 1 > m1.txt && ${COMMIT}`,
+      report: ASKS,
+    };
+    assert.equal((await run([SPEC], { plan: { 1: first } })).status, 1);
+    assert.deepEqual(state().milestones[0].screenshots, ["a.png", "b.png"]);
+    bringBack(project);
+    const r = await run([SPEC], { plan: { 1: { run: shot(["b.png", "newer"], ["c.png", "one"]) } } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(state().milestones[0].screenshots, ["a.png", "b.png", "c.png"]);
+    const kept = (f) => fs.readFileSync(path.join(runFiles, "screenshots/m1", f), "utf8");
+    assert.deepEqual([kept("a.png"), kept("b.png"), kept("c.png")], ["one", "newer", "one"]);
+  });
+
+  test("only the command that's missing is offered, not the others it was refused with", async (t) => {
+    const both = `${CHMOD} && node publish.js`;
+    for (const [refused, blocked, stops] of [
+      [[denied(both, `${CHMOD}, node publish.js`)], CHMOD, true],
+      // The part before it was a script, for which there's no line. On its own it has one.
+      [[denied(`node - <<'E'\n1\nE\n${CHMOD}`), denied(CHMOD)], CHMOD, true],
+      // This part of it was allowed, so that's not what kept it from being done.
+      [[denied(`npm test && ${CHMOD}`, CHMOD)], codex ? "true" : "npm test", false],
+    ]) {
+      const { run, state } = setup(t);
+      const r = await run([SPEC, "--repairs", "0"], { plan: { 1: { refused, report: lacks(blocked) } } });
+      assert.equal(r.status, 1);
+      const [m] = state().milestones;
+      assert.equal(m.status, stops ? "needs you" : "failed", m.problems.join("\n"));
+      if (!stops) continue;
+      if (codex) assert.match(m.problems[0], /allows every command that starts with these words/);
+      assert.ok(m.problems[0].includes(CHMOD_LINE), m.problems[0]);
+      assert.doesNotMatch(m.problems[0], /publish|whole script/);
+    }
   });
 
   test("a decision you changed since isn't told as one that was made for you, and a warning is told once", async (t) => {
