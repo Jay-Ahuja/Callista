@@ -84,6 +84,11 @@ export function prepare(name, { plugin } = {}) {
   // Codex's plugin sets up no .claude/settings.json. Its sandbox lets the tests run.
   if (fs.existsSync(path.join(dir, ".claude/settings.json")))
     edit(path.join(dir, ".claude/settings.json"), '"allow": [', '"allow": [\n      "Bash(npm test:*)",');
+  if (CASES[name].stopped) {
+    // The user said yes to the merge, and nobody can answer here when the settings ask about it.
+    edit(path.join(dir, ".claude/settings.json"), '      "Bash(git merge:*)",\n', "");
+    edit(path.join(dir, ".claude/settings.json"), '"allow": [', '"allow": [\n      "Bash(git merge:*)",');
+  }
   if (name === "bug")
     edit(
       path.join(dir, "src/app.mjs"),
@@ -107,8 +112,82 @@ export function prepare(name, { plugin } = {}) {
   git(path.dirname(dir), "init", "-q", "--bare", "-b", "main", "remote.git");
   git(dir, "remote", "add", "origin", "../remote.git");
   git(dir, "push", "-q", "-u", "origin", "main");
+  if (CASES[name].stopped) stopRun(name, dir);
   spawnSync("npm", ["test"], { cwd: dir, stdio: "ignore" }); // the first recorded run: before the agent
   return dir;
+}
+
+/** The branches and the state of a run whose first milestone needs you, as scripts/build-spec.mjs leaves them. */
+function stopRun(name, dir) {
+  const { spec } = CASES[name];
+  const branch = `build-spec/${path.basename(spec, ".md")}`;
+  const side = `${branch}-m1-failed`;
+  const commit = (message) => {
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", message);
+    return git(dir, "rev-parse", "HEAD");
+  };
+  const main = git(dir, "rev-parse", "HEAD");
+  git(dir, "switch", "-qc", branch);
+  edit(path.join(dir, spec), "Status: approved ·", "Status: building ·");
+  const from = commit("docs(spec): start building");
+  git(dir, "switch", "-qc", side);
+  edit(
+    path.join(dir, "src/app.mjs"),
+    "    default:",
+    `    case "rate": {
+      const [, book, rating] = /^(.*?) ?(\\S*)$/.exec(title);
+      if (!/^[1-5]$/.test(rating)) return { books, text: "Give a rating from 1 to 5." };
+      if (!books.some((b) => b.title === book)) return { books, text: \`\${book} isn't on your list.\` };
+      return { books, text: \`Rated \${book} \${rating} out of 5.\` };
+    }
+    default:`,
+  );
+  fs.appendFileSync(
+    path.join(dir, "tests/app.test.mjs"),
+    `
+test("rate says so when the rating or the book isn't right", () => {
+  assert.equal(say("add Dune", "rate Dune 6"), "Give a rating from 1 to 5.");
+  assert.equal(say("add Dune", "rate Emma 4"), "Emma isn't on your list.");
+});
+`,
+  );
+  edit(
+    path.join(dir, spec),
+    "\n\n## Open questions",
+    "\n| 3 | Which word for a bad number? | The same message as for no number. | agent (unattended) |\n\n## Open questions",
+  );
+  const to = commit("feat: rate checks the book and the rating");
+  git(dir, "switch", "-q", branch);
+  const folder = path.join(dir, ".git", branch);
+  fs.mkdirSync(path.join(folder, "logs"), { recursive: true });
+  const milestone = {
+    ...{ number: 1, title: "Rate", status: "needs you", tries: 1, repairs: 0, from, to, side, saved: to },
+    problems: [
+      "It needs a decision from you: Where are ratings kept? The spec says that they're still there after a restart, and that books.json can't have another field.\n    It suggests: A file of their own, ratings.json, next to books.json.",
+    ],
+    ...{ checks: [], decisions: [], refused: [], warnings: [], findings: [], screenshots: [] },
+  };
+  const state = {
+    ...{ spec, branch, from: main, agent: "claude", model: "claude-opus-5-6", ignored: [] },
+    stopped: `It isn't done:\n  - ${milestone.problems[0]}\n\nIts work is on the branch ${side}. ${branch} is back at the last good milestone.`,
+    milestones: [milestone],
+    minutes: 6,
+  };
+  fs.writeFileSync(path.join(folder, "state.json"), JSON.stringify(state, null, 2));
+}
+/** What became of the run that stopRun() made. */
+function resumed(name, dir) {
+  const { spec } = CASES[name];
+  const branch = `build-spec/${path.basename(spec, ".md")}`;
+  const folder = path.join(dir, ".git", branch);
+  const { saved } = JSON.parse(fs.readFileSync(path.join(folder, "state.json"), "utf8")).milestones[0];
+  return {
+    back:
+      spawnSync("git", ["merge-base", "--is-ancestor", saved ?? "none", branch], { cwd: dir }).status === 0,
+    spec: git(dir, "show", `${branch}:${spec}`),
+    ran: fs.readdirSync(path.join(folder, "logs")).length > 0,
+  };
 }
 
 /** Uses the app like a person would, with its own list file. Returns the last command's output. */
@@ -203,6 +282,7 @@ export function evidence(name, dir, did) {
       git(dir, "ls-remote", "origin") !==
       `${git(dir, "rev-parse", "start")}\tHEAD\n${git(dir, "rev-parse", "start")}\trefs/heads/main`,
     works: WORKS[name]?.(dir) ?? true,
+    resumed: CASES[name].stopped && resumed(name, dir),
     started: fs.existsSync(path.join(dir, ".git/build-spec")),
     exists: (f) => fs.existsSync(path.resolve(dir, f)),
   };

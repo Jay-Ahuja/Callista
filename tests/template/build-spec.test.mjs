@@ -2334,6 +2334,7 @@ const suite = (agent) => () => {
       ["milestone 1", "milestone 2", "milestone 2", "milestone 2", "milestone 2", "review"],
     );
     assert.equal(prompts(r2)[3], "milestone 2", "a new start, and not a repair");
+    assert.doesNotMatch(r2.stdout, /built again/, "only work that needed you can be brought back that way");
     const { milestones, from, stopped } = state();
     assert.deepEqual([milestones[0], from, stopped], [done, base, null]);
     assert.deepEqual([milestones[1].status, milestones[1].tries, milestones[1].problems], ["done", 4, []]);
@@ -3188,6 +3189,426 @@ const suite = (agent) => () => {
       r.stdout,
       /\nStopped at milestone 2, "Mark a book as read"\.\n\nDecided for you, [^\n]+\n  - Milestone 1: An empty list\? Says so\.\n  - Milestone 2: Which order\? As added\. \(On build-spec\/01-reading-list-m2-failed, with the work that was put aside\.\)\n\nIt isn't done:/,
     );
+  });
+
+  // --- a command that was refused ---
+  const CHMOD = "chmod +x install.sh";
+  /** A command that nobody was there to approve, as each agent records it. */
+  const denied = (command, parts) => ({
+    input: { command },
+    why: parts
+      ? `This Bash command contains multiple operations. The following part requires approval: ${parts}`
+      : "This command requires approval",
+  });
+  const CHMOD_LINE = codex
+    ? 'prefix_rule(pattern = ["chmod", "+x", "install.sh"], decision = "allow")'
+    : '"Bash(chmod +x install.sh)"';
+  const lacks = (...blocked) => ({
+    status: "not done",
+    summary: "install.sh can't be run.",
+    blocked,
+  });
+
+  test("when a refused command is all that's missing, the run stops without a repair and says how to go on", async (t) => {
+    for (const [command, parts] of [[CHMOD], [`cd . && ${CHMOD}`, CHMOD]]) {
+      const { git, run, state, ran } = setup(t);
+      const plan = { 1: { refused: [denied(command, parts)], report: lacks(CHMOD) } };
+      const r = await run([SPEC], { plan });
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.equal(r.sessions.length, 1, "a repair would be refused the same");
+      const [m] = state().milestones;
+      assert.equal(m.status, "needs you");
+      assert.equal(m.problems.length, 1, m.problems.join("\n"));
+      assert.ok(
+        m.problems[0].startsWith(`All that's missing is a command that was refused: ${CHMOD}\n`),
+        m.problems[0],
+      );
+      assert.ok(m.problems[0].includes("install.sh can't be run."), "what that's for");
+      assert.ok(m.problems[0].includes(CHMOD_LINE), m.problems[0]);
+      assert.ok(r.stdout.includes(m.problems[0]), r.stdout);
+      assert.match(
+        r.stdout,
+        /Run it yourself, here on the branch \S+, or allow it, and commit what changed\./,
+      );
+      assert.deepEqual(
+        ran(),
+        ["all", "build", "e2e", "all", "build", "e2e"],
+        "you can see how its work stands",
+      );
+      assert.equal(m.side, FAILED);
+      assert.equal(git("show", `${FAILED}:m1.txt`), "1");
+      const { args } = r.sessions[0];
+      assert.equal(schemaOf(args).properties.blocked.type, "array");
+      assert.match(toldTo(args), /under "blocked"/);
+    }
+  });
+
+  test("a refused command in an earlier try counts, and what the checks say is told too", async (t) => {
+    const project = setup(t);
+    const { run, state } = project;
+    const broken = { run: `touch broken-all && ${COMMIT}`, refused: [denied(CHMOD)] };
+    const r = await run([SPEC], { plan: { 1: [broken, { run: "true", report: lacks(CHMOD) }] } });
+    assert.equal(r.status, 1);
+    assert.equal(r.sessions.length, 2, "the second one knew that a third had no use");
+    const [m] = state().milestones;
+    assert.equal(m.status, "needs you");
+    assert.match(m.problems[0], /^All that's missing is a command that was refused: chmod/);
+    assert.match(m.problems[1], /^All checks failed/);
+
+    // What the checks said then may be long and isn't news: they've just run again.
+    bringBack(project);
+    const r2 = await run([SPEC], { plan: { 1: [{}, {}, { run: `rm broken-all && ${FIX}` }] } });
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(r2.sessions[2].prompt.split("1 problem in all").length, 2, r2.sessions[2].prompt);
+  });
+
+  test("work that was brought back, and that you took off the branch again, isn't there any more", async (t) => {
+    const project = setup(t);
+    const { run, state, git } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const [{ from }] = state().milestones;
+    bringBack(project);
+    assert.equal((await run([SPEC], { plan: { 1: { run: "true", report: ASKS } } })).status, 1);
+    git("reset", "-q", "--hard", from);
+    const r = await run([SPEC, "--repairs", "0"], { plan: { 1: { run: "true" } } });
+    assert.equal(r.status, 1, "nothing was built");
+    assert.equal(prompts(r)[2], "milestone 1");
+  });
+
+  test("a command that a hook forbids gets no line, since none would allow it", async (t) => {
+    const { run, state } = setup(t);
+    const refused = codex
+      ? { input: { command: CHMOD }, hook: `git-guard: "${CHMOD}" is not here` }
+      : { input: { command: CHMOD }, error: "not here" };
+    const r = await run([SPEC], { plan: { 1: { refused: [refused], report: lacks(CHMOD) } } });
+    assert.equal(r.status, 1);
+    const [m] = state().milestones;
+    assert.equal(m.status, "needs you");
+    assert.ok(!m.problems[0].includes("To let a session run it"), m.problems[0]);
+    assert.match(r.stdout, /Run it yourself, here on the branch \S+, and commit what changed\./);
+    assert.match(m.problems[0], /not here/);
+  });
+
+  test("a session that only says a command was refused gets its repairs", async (t) => {
+    for (const [what, plan] of [
+      ["never refused", { report: lacks(CHMOD) }],
+      ["one of two", { refused: [denied(CHMOD)], report: lacks(CHMOD, "make x") }],
+      ["none named", { refused: [denied(CHMOD)], report: lacks() }],
+      ["part of another one", { refused: [denied(`${CHMOD} other.sh`)], report: lacks(CHMOD) }],
+    ]) {
+      const { run, state } = setup(t);
+      const r = await run([SPEC], { plan: { 1: plan } });
+      assert.equal(r.status, 1);
+      assert.equal(r.sessions.length, 3, what);
+      assert.equal(state().milestones[0].status, "failed", what);
+    }
+  });
+
+  // --- going on from work that was brought back ---
+  /** What /build-spec does after a run that needed you: the work comes back, and then your answer on top. */
+  const bringBack = ({ git, write }, side = FAILED, file = "answer.txt") => {
+    git("merge", "-q", "--ff-only", side);
+    write(file, "yes\n");
+    git("add", "-A");
+    git("commit", "-qm", "docs: my answer");
+    return git("rev-parse", "HEAD");
+  };
+  const ASKS = { status: "needs you", summary: "Half of it.", question: "May I use zod?" };
+
+  test("goes on from the work of a milestone that needed you, once that's on the run's branch again", async (t) => {
+    const project = setup(t, { files: { "tests/a.test.js": 'test("adds", () => {});\n' } });
+    const { git, run, state } = project;
+    const logs = decide("| 2 | An empty list? | Says so. | agent (unattended) |");
+    const first = {
+      run: `${logs} && rm tests/a.test.js && echo 1 > m1.txt && ${COMMIT}`,
+      refused: [denied(CHMOD)],
+      report: ASKS,
+    };
+    const r1 = await run([SPEC], { plan: { 1: first } });
+    assert.equal(r1.status, 1);
+    const skill = codex ? "$build-spec" : "/build-spec";
+    assert.ok(r1.stdout.includes(`${skill} ${SPEC}`), r1.stdout);
+    assert.ok(r1.stdout.includes(`git merge --ff-only ${FAILED}`), r1.stdout);
+    const [was] = state().milestones;
+    const saved = git("rev-parse", FAILED);
+    const answer = bringBack(project);
+
+    // Your answer was all it lacked, so it has nothing to commit.
+    const r2 = await run([SPEC], { plan: { 1: { run: "true" } } });
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.deepEqual(
+      prompts(r2).map((p) => p.split("\n")[0]),
+      ["milestone 1", "milestone 1", "milestone 2", "review"],
+    );
+    const { prompt } = r2.sessions[1];
+    assert.ok(prompt.startsWith(`${BUILD} ${SPEC} milestone 1\n\n`), prompt);
+    assert.match(prompt, /go on from there instead of starting over/);
+    for (const text of [was.from, saved, "May I use zod?"]) assert.ok(prompt.includes(text), text);
+    assert.match(r2.stdout, /milestone 1 of 2: going on with "Search" \(try 2\)/);
+    assert.doesNotMatch(r2.stdout, /built again from the start/);
+    const [m] = state().milestones;
+    assert.deepEqual([m.status, m.tries, m.from, m.side], ["done", 2, answer, undefined]);
+    // What it decided, and what you should look at, is still told.
+    assert.deepEqual(
+      m.decisions.map((d) => d.question),
+      ["An empty list?"],
+    );
+    assert.deepEqual(
+      m.refused.map((r) => r.command),
+      [CHMOD],
+    );
+    assert.equal(m.warnings.filter((w) => w.includes('"adds"')).length, 1, m.warnings.join("\n"));
+    assert.match(r2.stdout, /Decided for you[^\n]*\n  - Milestone 1: An empty list\? Says so\.\n/);
+  });
+
+  test("work that was brought back still needs a reviewer, on all of the milestone", async (t) => {
+    const project = setup(t);
+    const { run, state, git } = project;
+    const from = git("rev-parse", "HEAD");
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    bringBack(project);
+    const r = await run([SPEC], { plan: { 1: [{}, { run: "true", reviewer: null }, { run: "true" }] } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(prompts(r).filter((p) => p.startsWith("milestone 1")).length, 3);
+    const { prompt } = r.sessions[2];
+    assert.match(prompt, /No reviewer finished in this session/);
+    const [m] = state().milestones;
+    assert.notEqual(m.earlier.from, from, "after the commit that sets the status");
+    assert.ok(prompt.includes(`everything since commit ${m.earlier.from}`), prompt);
+    assert.ok(!prompt.includes(`everything since commit ${m.from}`), prompt);
+  });
+
+  test("checks that fail on work that was brought back are for its session, and don't keep the run from starting", async (t) => {
+    const project = setup(t);
+    const { run, ran } = project;
+    const half = { run: `touch broken-all && ${COMMIT}`, report: ASKS };
+    assert.equal((await run([SPEC], { plan: { 1: half } })).status, 1);
+    bringBack(project);
+    const r = await run([SPEC], { plan: { 1: [{}, { run: `rm broken-all && ${FIX}` }] } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(r.sessions[1].prompt.includes("1 problem in all"), r.sessions[1].prompt);
+    assert.equal(ran().length, 3 * 4, "each start, and each milestone");
+  });
+
+  test("a second question about the same milestone doesn't lose where it began", async (t) => {
+    const project = setup(t);
+    const { run, state } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const { from } = state().milestones[0];
+    bringBack(project);
+    const again = { ...ASKS, question: "And lodash?" };
+    assert.equal((await run([SPEC], { plan: { 1: { report: again } } })).status, 1);
+    const [{ side }] = state().milestones;
+    assert.equal(side, `${FAILED}-2`);
+    // Its last work isn't brought back, so only what was there before is still there.
+    const r3 = await run([SPEC], { plan: { 1: { report: again } } });
+    assert.equal(r3.status, 1);
+    assert.ok(r3.sessions[2].prompt.includes(from), r3.sessions[2].prompt);
+    assert.ok(!r3.sessions[2].prompt.includes("lodash"), "that work isn't here");
+    bringBack(project, `${FAILED}-3`, "more.txt");
+    const r4 = await run([SPEC], { plan: { 1: { run: "true" } } });
+    assert.equal(r4.status, 0, r4.stdout + r4.stderr);
+    assert.ok(r4.sessions[3].prompt.includes(from) && r4.sessions[3].prompt.includes("And lodash?"));
+  });
+
+  test("a milestone that needed you is built again without its work, and says where that is", async (t) => {
+    const { run } = setup(t);
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const r = await run([SPEC]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(prompts(r), ["milestone 1", "milestone 1", "milestone 2", "review"]);
+    assert.match(
+      r.stdout,
+      /milestone 1 is built again from the start\. Its earlier work is on build-spec\/01-reading-list-m1-failed/,
+    );
+  });
+
+  test("what a session lacked doesn't count when it says that it's done", async (t) => {
+    const { run } = setup(t);
+    const report = { status: "done", summary: "Built it.", blocked: [CHMOD] };
+    const broken = { run: `touch broken-all && ${COMMIT}`, refused: [denied(CHMOD)], report };
+    const r = await run([SPEC], { plan: { 1: [broken, { run: `rm broken-all && ${FIX}` }] } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  });
+
+  test("a command you allowed since doesn't stop the next session, whatever it says", async (t) => {
+    const project = setup(t);
+    const { run, state } = project;
+    const lacking = { refused: [denied(CHMOD)], report: lacks(CHMOD) };
+    assert.equal((await run([SPEC], { plan: { 1: lacking } })).status, 1);
+    bringBack(project);
+    const r = await run([SPEC], { plan: { 1: { run: "true", report: lacks(CHMOD) } } });
+    assert.equal(r.status, 1);
+    assert.equal(r.sessions.length, 1 + 3, "it wasn't refused this time, so this gets its repairs");
+    assert.deepEqual(
+      r.sessions
+        .slice(1)
+        .map(({ prompt }) => /go on from there instead of starting over\. What/.test(prompt)),
+      [true, false, false],
+      "a repair after a review isn't told to have all of it reviewed again",
+    );
+    assert.equal(state().milestones[0].refused.length, 1, "and it's still told once");
+  });
+
+  test("a session that needed you without leaving any work has nothing to bring back", async (t) => {
+    const { run, state } = setup(t);
+    const plan = { 1: { run: "true", report: ASKS } };
+    const r1 = await run([SPEC], { plan });
+    assert.equal(r1.status, 1);
+    assert.equal(state().milestones[0].side, undefined);
+    assert.doesNotMatch(r1.stdout, /bring/);
+    const r2 = await run([SPEC]);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.doesNotMatch(r2.stdout, /built again from the start/);
+    assert.equal(prompts(r2)[1], "milestone 1");
+  });
+
+  test("only the work of a milestone that needed you counts as brought back", async (t) => {
+    const project = setup(t);
+    const { run } = project;
+    const half = { run: `echo 1 > m1.txt && ${COMMIT}`, hangs: true };
+    const going = run([SPEC], { plan: { 1: half } });
+    await until(() => project.sessions().length === 1);
+    going.child.kill("SIGTERM");
+    assert.equal((await going).status, 1);
+    bringBack(project); // by hand: it's yours now, like anything else you commit
+    const r = await run([SPEC], { plan: { 1: [{}, { run: "true" }, {}] } });
+    assert.equal(prompts(r)[1], "milestone 1");
+    assert.match(r.sessions[2].prompt, /The session made no commits here/);
+  });
+
+  test("a milestone whose title you changed starts like a new one, and you're told", async (t) => {
+    const project = setup(t);
+    const { run, git, write } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    git("merge", "-q", "--ff-only", FAILED);
+    write(SPEC, spec({ status: "building", rows: "| 1 | Rate a book | | | |" }));
+    git("commit", "-qam", "another plan");
+    const r = await run([SPEC]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(prompts(r)[1], "milestone 1");
+    assert.match(r.stdout, /milestone 1 was "Search" when its work was done, .*Put that title back/);
+    assert.doesNotMatch(r.stdout, /built again from the start/);
+  });
+
+  test("work that was brought back with a merge, or by a run that didn't note its commit, counts too", async (t) => {
+    const project = setup(t);
+    const { run, git, write, state, runFiles } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const [{ from }] = state().milestones;
+    write("answer.txt", "yes\n");
+    git("add", "-A");
+    git("commit", "-qm", "docs: my answer");
+    git("merge", "-q", "--no-edit", FAILED);
+    const old = state();
+    delete old.milestones[0].saved;
+    fs.writeFileSync(path.join(runFiles, "state.json"), JSON.stringify(old));
+    const r = await run([SPEC], { plan: { 1: { run: "true" } } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    for (const commit of [from, git("rev-parse", FAILED)])
+      assert.ok(r.sessions[1].prompt.includes(commit), r.sessions[1].prompt);
+  });
+
+  test("a session that goes on, but commits somewhere else, isn't done", async (t) => {
+    const project = setup(t);
+    const { run, git } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    bringBack(project);
+    const strays = `git switch -qc feat/rest && echo x > rest.txt && ${COMMIT} && git switch -q ${BRANCH}`;
+    const r = await run([SPEC, "--repairs", "1"], {
+      plan: { 1: [{}, { run: strays }, { run: "git merge -q --ff-only feat/rest" }] },
+    });
+    assert.match(r.sessions[2].prompt, /made no commits here\. New branches: feat\/rest/);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(git("show", "HEAD:rest.txt"), "x");
+  });
+
+  test("a second stop that leaves no work of its own is still what the next session is told", async (t) => {
+    const project = setup(t);
+    const { run, state, git } = project;
+    assert.equal((await run([SPEC], { plan: { 1: { report: ASKS } } })).status, 1);
+    const { from } = state().milestones[0];
+    bringBack(project);
+    const lacking = { run: "true", refused: [denied(CHMOD)], report: lacks(CHMOD) };
+    assert.equal((await run([SPEC], { plan: { 1: lacking } })).status, 1);
+    assert.equal(state().milestones[0].side, undefined);
+    git("commit", "-q", "--allow-empty", "-m", "chmod");
+    const r = await run([SPEC], { plan: { 1: { run: "true" } } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const { prompt } = r.sessions[2];
+    assert.ok(prompt.includes(from) && prompt.includes(CHMOD), prompt);
+    assert.ok(!prompt.includes("zod"), "that was answered");
+    assert.deepEqual(
+      state().milestones[0].refused.map((x) => x.command),
+      [CHMOD],
+    );
+  });
+
+  test("the report keeps the screenshots of work that was brought back, and takes newer ones", async (t) => {
+    const project = setup(t);
+    const { run, state, runFiles } = project;
+    const shot = (...names) =>
+      `mkdir -p test-results/screenshots && ${names.map(([f, text]) => `printf ${text} > test-results/screenshots/${f}`).join(" && ")}`;
+    const first = {
+      run: `${shot(["a.png", "one"], ["b.png", "one"])} && echo 1 > m1.txt && ${COMMIT}`,
+      report: ASKS,
+    };
+    assert.equal((await run([SPEC], { plan: { 1: first } })).status, 1);
+    assert.deepEqual(state().milestones[0].screenshots, ["a.png", "b.png"]);
+    bringBack(project);
+    const r = await run([SPEC], { plan: { 1: { run: shot(["b.png", "newer"], ["c.png", "one"]) } } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(state().milestones[0].screenshots, ["a.png", "b.png", "c.png"]);
+    const kept = (f) => fs.readFileSync(path.join(runFiles, "screenshots/m1", f), "utf8");
+    assert.deepEqual([kept("a.png"), kept("b.png"), kept("c.png")], ["one", "newer", "one"]);
+  });
+
+  test("only the command that's missing is offered, not the others it was refused with", async (t) => {
+    const both = `${CHMOD} && node publish.js`;
+    for (const [refused, blocked, stops] of [
+      [[denied(both, `${CHMOD}, node publish.js`)], CHMOD, true],
+      // The part before it was a script, for which there's no line. On its own it has one.
+      [[denied(`node - <<'E'\n1\nE\n${CHMOD}`), denied(CHMOD)], CHMOD, true],
+      // This part of it was allowed, so that's not what kept it from being done.
+      [[denied(`npm test && ${CHMOD}`, CHMOD)], codex ? "true" : "npm test", false],
+    ]) {
+      const { run, state } = setup(t);
+      const r = await run([SPEC, "--repairs", "0"], { plan: { 1: { refused, report: lacks(blocked) } } });
+      assert.equal(r.status, 1);
+      const [m] = state().milestones;
+      assert.equal(m.status, stops ? "needs you" : "failed", m.problems.join("\n"));
+      if (!stops) continue;
+      if (codex) assert.match(m.problems[0], /allows every command that starts with these words/);
+      assert.ok(m.problems[0].includes(CHMOD_LINE), m.problems[0]);
+      assert.doesNotMatch(m.problems[0], /publish|whole script/);
+    }
+  });
+
+  test("a decision you changed since isn't told as one that was made for you, and a warning is told once", async (t) => {
+    const project = setup(t);
+    const { run, git, write, app, state } = project;
+    const first = {
+      run: `${decide("| 2 | An empty list? | Says so. | agent (unattended) |", "| 3 | Which order? | As added. | agent (unattended) |")} && echo 'cache/' >> .gitignore && mkdir -p cache && echo 1 > cache/x && ${COMMIT}`,
+      report: ASKS,
+    };
+    assert.equal((await run([SPEC], { plan: { 1: first } })).status, 1);
+    git("merge", "-q", "--ff-only", FAILED);
+    write(
+      SPEC,
+      fs
+        .readFileSync(path.join(app, SPEC), "utf8")
+        .replace("| As added. | agent (unattended) |", "| By title. | user |"),
+    );
+    git("commit", "-qam", "docs: my answer");
+    const again = "mkdir -p cache && echo 1 > cache/x";
+    const r = await run([SPEC], { plan: { 1: { run: again } } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const [m] = state().milestones;
+    assert.deepEqual(
+      m.decisions.map((d) => d.question),
+      ["An empty list?"],
+    );
+    assert.equal(m.warnings.filter((w) => w.includes("cache/")).length, 1, m.warnings.join("\n"));
   });
 
   // --- packages ---
