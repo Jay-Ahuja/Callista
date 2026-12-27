@@ -109,10 +109,10 @@ export const SKILL_EDITS = {
     { from: " Without `--agent`, a run goes on with the agent it had.", to: "" },
     // The bullet about the other agent's allow list.
     {
-      from: '- **Allowed commands, with Claude Code:** a session runs only what `.claude/settings.json` allows. Each command under Commands that a session runs (all checks, tests, e2e, lint, typecheck, build, screenshots, seed) needs a line under `permissions.allow`, such as `"Bash(npm run e2e:*)"`. Ask before you add the missing ones: that changes permissions.\n',
+      from: '- **Allowed commands, with Claude Code:** a session runs only what `.claude/settings.json` allows. Each command under Commands that a session runs (all checks, tests, a single unit test file, e2e, lint, typecheck, build, screenshots, seed) needs a line under `permissions.allow`, such as `"Bash(npm run e2e:*)"`. Ask before you add the missing ones: that changes permissions.\n',
       to: {
         claude:
-          '- **Allowed commands:** a session runs only what `.claude/settings.json` allows. Each command under Commands that a session runs (all checks, tests, e2e, lint, typecheck, build, screenshots, seed) needs a line under `permissions.allow`, such as `"Bash(npm run e2e:*)"`. Ask before you add the missing ones: that changes permissions.\n',
+          '- **Allowed commands:** a session runs only what `.claude/settings.json` allows. Each command under Commands that a session runs (all checks, tests, a single unit test file, e2e, lint, typecheck, build, screenshots, seed) needs a line under `permissions.allow`, such as `"Bash(npm run e2e:*)"`. Ask before you add the missing ones: that changes permissions.\n',
         codex: "",
       },
     },
@@ -141,10 +141,10 @@ export const SKILL_EDITS = {
       to: '   - Write a short README for the app: what it is, how to run it (the Commands), and "Built with <the URL in the Template line>".',
     },
     {
-      from: '   - Add those commands to `allow` in .claude/settings.json (e.g. `"Bash(npm run e2e:*)"`, `"Bash(npm run db:seed:*)"`, `"Bash(npm run screens:*)"`, `"Bash(npx playwright:*)"`).\n',
+      from: '   - Add those commands to `allow` in .claude/settings.json (e.g. `"Bash(npm run e2e:*)"`, `"Bash(npm run db:seed:*)"`, `"Bash(npm run screens:*)"`, `"Bash(npm test:*)"` for a single test file, `"Bash(npx playwright:*)"`).\n',
       to: {
         claude:
-          '   - Add those commands to `allow` in .claude/settings.json (e.g. `"Bash(npm run e2e:*)"`, `"Bash(npm run db:seed:*)"`, `"Bash(npm run screens:*)"`, `"Bash(npx playwright:*)"`).\n',
+          '   - Add those commands to `allow` in .claude/settings.json (e.g. `"Bash(npm run e2e:*)"`, `"Bash(npm run db:seed:*)"`, `"Bash(npm run screens:*)"`, `"Bash(npm test:*)"` for a single test file, `"Bash(npx playwright:*)"`).\n',
         codex: "",
         antigravity: "",
       },

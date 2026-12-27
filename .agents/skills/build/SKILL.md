@@ -38,7 +38,7 @@ Build: (the text typed after this skill's name, or the request you started it fo
    - If a test fails, prove whether the app or the test is wrong before changing either.
 5. **Update docs before review**, in the last commit:
    - progress.md: what now works, and **rewrite Next step**: remove what you just finished and name the next milestone as "Run: `<exact command>`" (see `/handoff`). Suggest `/retro` or `/architecture-review` only from the **Maintenance** section's dates and milestones (or `git log --grep`, if the section is missing), never from memory. Leave the Maintenance section as it is. (Lists start at `1.` after a blank line, or the formatter merges them into one line.)
-   - any test count you write down comes from the runner (`npm run e2e -- --list`, or the run's own summary), never from a remembered number
+   - any result you write down comes from a run that has finished, and a test count from the runner (`npm run e2e -- --list`, or the run's own summary), never from memory. Leave out what Git shows (pushed, merged): nobody updates it
    - the requirements checkboxes, and the spec's acceptance criteria
    - anything built differently from the spec (data shape, flow, copy) goes in the spec's Decision log and its text, not only in architecture.md
    - in architecture.md, any new Decision, **Gotcha** (anything that surprised you) or **Assumption** (true now, breaks later)
